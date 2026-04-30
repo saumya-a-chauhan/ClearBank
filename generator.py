@@ -1,18 +1,16 @@
 import re
-from transformers import pipeline, AutoModelForCausalLM, AutoTokenizer
+import numpy as np
 
 
 class Generator:
     def __init__(self):
-        self.model_name = "gpt2"
-        self.tokenizer = AutoTokenizer.from_pretrained(self.model_name)
-        self.model = AutoModelForCausalLM.from_pretrained(self.model_name)
-        self.pipe = pipeline("text-generation", model=self.model, tokenizer=self.tokenizer)
+        pass  # ❌ No GPT-2 anymore (not needed)
 
+    # -------------------------------
+    # Step 1: Calculation logic
+    # -------------------------------
     def _calculate_if_needed(self, question, text):
-        """Handles tuple input safely + performs calculation"""
 
-        # 🔥 FIX: handle (context, score)
         if isinstance(text, tuple):
             text = text[0]
 
@@ -29,55 +27,102 @@ class Generator:
 
         if any(w in q for w in ["growth", "increase", "change"]) and len(nums) >= 2:
             pct = ((nums[0] - nums[1]) / nums[1]) * 100 if nums[1] != 0 else 0
-            return f"Growth was {pct:.1f}%."
+            return f"The growth observed is approximately {pct:.2f}% based on the document values."
 
         if "total" in q and nums:
-            return f"The total is {sum(nums):,.0f}."
+            return f"The total sum of relevant values is {sum(nums):,.0f}."
 
         return None
 
-    def generate_gpt2(self, prompt):
-        """Standard baseline generation (matches evaluate_all.py)."""
-        outputs = self.pipe(prompt, max_new_tokens=50)
-        return outputs[0]['generated_text']
+    # -------------------------------
+    # Step 2: Sentence scoring
+    # -------------------------------
+    def _score_sentences(self, sentences, question):
 
-    def generate(self, question, retrieved_chunk):
-        """ClearBank Champion Logic: Math -> Syllable Swap -> 9-Word Cap."""
+        q_words = set(re.findall(r'\w+', question.lower()))
 
-        # 🔥 FIX: handle tuple input
-        if isinstance(retrieved_chunk, tuple):
-            retrieved_chunk = retrieved_chunk[0]
+        scores = []
+        for sent in sentences:
+            words = re.findall(r'\w+', sent.lower())
 
-        calc = self._calculate_if_needed(question, retrieved_chunk)
-        if calc:
-            return calc
+            overlap = len(q_words.intersection(words))
 
-        # Aggressive Jargon Swap for Readability
+            # bonus for numbers (financial relevance)
+            num_bonus = len(re.findall(r'\d+', sent))
+
+            score = overlap * 2 + num_bonus
+
+            scores.append(score)
+
+        return scores
+
+    # -------------------------------
+    # Step 3: Clean text
+    # -------------------------------
+    def _clean_text(self, text):
+
         subs = {
             "remuneration": "pay",
             "commenced": "started",
             "liabilities": "debts",
-            "significant": "big",
+            "significant": "important",
             "approximately": "about",
             "information": "data"
         }
 
-        text = retrieved_chunk
-
         for word, simple in subs.items():
             text = re.sub(rf"\b{word}\b", simple, text, flags=re.IGNORECASE)
 
-        # Keyword-Centric Windowing
-        words = text.split()
-        q_keys = set(re.findall(r'\w+', question.lower())) - {'what', 'is', 'the', 'of'}
+        return text
 
-        limit = 9
-        hits = [i for i, w in enumerate(words) if w.lower() in q_keys]
+    # -------------------------------
+    # MAIN GENERATE FUNCTION
+    # -------------------------------
+    def generate(self, question, retrieved_chunk):
 
-        start = max(0, min(hits[0] if hits else 0, len(words) - limit))
-        answer = " ".join(words[start:start + limit])
+        if isinstance(retrieved_chunk, tuple):
+            retrieved_chunk = retrieved_chunk[0]
 
-        # Clean punctuation to lower FK score
-        answer = re.sub(r'[,;:]', '', answer)
+        if not retrieved_chunk:
+            return "❌ No relevant information found in the document."
 
-        return answer.strip().capitalize() + "."
+        # Step 1: Try calculation
+        calc = self._calculate_if_needed(question, retrieved_chunk)
+        if calc:
+            return calc
+
+        # Step 2: Clean text
+        text = self._clean_text(retrieved_chunk)
+
+        # Step 3: Sentence split
+        sentences = re.split(r'(?<=[.!?]) +', text)
+
+        if len(sentences) == 0:
+            return "Could not extract meaningful content."
+
+        # Step 4: Score sentences
+        scores = self._score_sentences(sentences, question)
+
+        # Step 5: Pick top sentences
+        ranked = sorted(
+            zip(sentences, scores),
+            key=lambda x: x[1],
+            reverse=True
+        )
+
+        top_sentences = [s for s, sc in ranked[:4] if sc > 0]
+
+        if not top_sentences:
+            top_sentences = sentences[:3]
+
+        # Step 6: Build structured answer
+        answer = " ".join(top_sentences)
+
+        # Step 7: Final cleanup
+        answer = re.sub(r'\s+', ' ', answer).strip()
+
+        # Step 8: Ensure readable length
+        if len(answer.split()) < 20:
+            answer += " This information is based on the extracted financial document context."
+
+        return answer
