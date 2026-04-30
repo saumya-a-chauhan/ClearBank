@@ -1,6 +1,3 @@
-
-
-```markdown
 # 🏦 ClearBank: Financial QA & Simplification RAG
 
 ClearBank is a Retrieval-Augmented Generation (RAG) framework designed to read complex financial documents (like SEC 10-K filings), extract accurate factual and numerical data, and simplify the explanation to a 6th-grade reading level. 
@@ -83,5 +80,6 @@ python evaluate_all.py
 ```
 
 ## 👥 Contributors
-* **Bhavya Pathak** * **Harmannat Kaur**
-* **Saumya** ``` 
+* **Bhavya Pathak**
+* **Harmannat Kaur**
+* **Saumya Chauhan**
